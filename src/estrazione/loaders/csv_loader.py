@@ -11,6 +11,7 @@ from ..utils.paths import ensure_dir
 class CSVSpec:
     header: tuple[str, ...] = (
         "symbol",
+        "isin",
         "date",
         "time",
         "open",
@@ -21,8 +22,7 @@ class CSVSpec:
     )
     newline: str = ""
     encoding: str = "utf-8"
-
-
+    delimiter: str = ";"
 
 
 class CSVLoader:
@@ -33,7 +33,7 @@ class CSVLoader:
     def save(self, rows: list[list], filename: str) -> Path:
         full_path = self.output_dir / filename
         with open(full_path, "w", newline=self.spec.newline, encoding=self.spec.encoding) as f:
-            w = csv.writer(f)
+            w = csv.writer(f, delimiter=self.spec.delimiter)
             w.writerow(list(self.spec.header))
             w.writerows(rows)
         return full_path

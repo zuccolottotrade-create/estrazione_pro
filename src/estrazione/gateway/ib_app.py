@@ -10,10 +10,11 @@ class IBHistApp(EWrapper, EClient):
     Wrapper IB per:
     - contractDetails (raccolta lista)
     - historicalData (raccolta barre)
-    con Event per evitare hang.
+
+    Robusto: accetta callback solo per i reqId "attivi" per evitare contaminazioni.
     """
 
-    def __init__(self, req_details_id: int = 1001, req_hist_id: int = 2001) -> None:
+    def __init__(self) -> None:
         EClient.__init__(self, self)
 
         self.ready = threading.Event()
@@ -24,8 +25,9 @@ class IBHistApp(EWrapper, EClient):
         self.bars: list[list] = []
         self.err_hist: str | None = None
 
-        self.req_details_id = req_details_id
-        self.req_hist_id = req_hist_id
+        # reqId attivi
+        self.active_details_req_id: int | None = None
+        self.active_hist_req_id: int | None = None
 
     def nextValidId(self, orderId: int) -> None:
         self.ready.set()
@@ -33,26 +35,32 @@ class IBHistApp(EWrapper, EClient):
     def error(self, reqId, errorCode, errorString, advancedOrderRejectJson="") -> None:
         msg = f"Error {errorCode}, reqId {reqId}: {errorString}"
 
-        # Sblocchi anti-hang
-        if reqId == self.req_details_id and errorCode in (162, 200, 321):
-            self.contract_details_done.set()
+        # Sblocchi anti-hang su richieste attive
+        if self.active_details_req_id is not None and reqId == self.active_details_req_id:
+            if errorCode in (162, 200, 321):
+                self.contract_details_done.set()
 
-        if reqId == self.req_hist_id and errorCode in (162, 200, 321):
-            self.err_hist = msg
-            self.hist_done.set()
+        if self.active_hist_req_id is not None and reqId == self.active_hist_req_id:
+            if errorCode in (162, 200, 321):
+                self.err_hist = msg
+                self.hist_done.set()
 
     def contractDetails(self, reqId, contractDetails) -> None:
-        if reqId == self.req_details_id:
-            self.details.append(contractDetails)
+        if self.active_details_req_id is None or reqId != self.active_details_req_id:
+            return
+        self.details.append(contractDetails)
 
     def contractDetailsEnd(self, reqId: int) -> None:
-        if reqId == self.req_details_id:
-            self.contract_details_done.set()
+        if self.active_details_req_id is None or reqId != self.active_details_req_id:
+            return
+        self.contract_details_done.set()
 
     def historicalData(self, reqId, bar) -> None:
-        if reqId == self.req_hist_id:
-            self.bars.append([bar.date, bar.open, bar.high, bar.low, bar.close, bar.volume])
+        if self.active_hist_req_id is None or reqId != self.active_hist_req_id:
+            return
+        self.bars.append([bar.date, bar.open, bar.high, bar.low, bar.close, bar.volume])
 
     def historicalDataEnd(self, reqId, start, end) -> None:
-        if reqId == self.req_hist_id:
-            self.hist_done.set()
+        if self.active_hist_req_id is None or reqId != self.active_hist_req_id:
+            return
+        self.hist_done.set()

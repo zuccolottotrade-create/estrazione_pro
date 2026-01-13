@@ -2,12 +2,14 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from datetime import date, time
 from typing import Any
 
 
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _TIME_RE = re.compile(r"^\d{2}:\d{2}:\d{2}$")
+
+# ISIN: 12 caratteri alfanumerici (ISO 6166). Qui validazione base (no check-digit).
+_ISIN_RE = re.compile(r"^[A-Z0-9]{12}$")
 
 
 @dataclass(frozen=True)
@@ -37,20 +39,42 @@ def _is_int(x: Any) -> bool:
 def validate_trace_rows(rows: list[list]) -> list[ValidationErrorItem]:
     """
     Valida righe nel formato:
-    [symbol,date,time,open,high,low,close,volume]
+    [symbol, isin, date, time, open, high, low, close, volume]
+
+    Note:
+    - isin è opzionale: può essere "" (stringa vuota) oppure una stringa ISIN valida (12 alfanumerici).
+    - date/time attese come stringhe in UTC: YYYY-MM-DD e HH:MM:SS
     """
     errors: list[ValidationErrorItem] = []
 
     for i, r in enumerate(rows, start=1):
-        if len(r) != 8:
-            errors.append(ValidationErrorItem(i, "__row__", "Numero colonne != 8", r))
+        if len(r) != 9:
+            errors.append(ValidationErrorItem(i, "__row__", "Numero colonne != 9", r))
             continue
 
-        symbol, d, t, o, h, l, c, v = r
+        symbol, isin, d, t, o, h, l, c, v = r
 
         # symbol
         if not isinstance(symbol, str) or not symbol.strip():
             errors.append(ValidationErrorItem(i, "symbol", "symbol vuoto o non stringa", symbol))
+
+        # isin (opzionale)
+        if isin is None:
+            # per compatibilità: se arriva None lo consideriamo come vuoto
+            isin_norm = ""
+        else:
+            isin_norm = isin
+
+        if not isinstance(isin_norm, str):
+            errors.append(ValidationErrorItem(i, "isin", "isin non stringa", isin_norm))
+        else:
+            isin_norm = isin_norm.strip().upper()
+            # accetta vuoto
+            if isin_norm:
+                if not _ISIN_RE.match(isin_norm):
+                    errors.append(
+                        ValidationErrorItem(i, "isin", "Formato ISIN non valido (atteso 12 alfanumerici)", isin_norm)
+                    )
 
         # date
         if not isinstance(d, str) or not _DATE_RE.match(d):
@@ -83,3 +107,4 @@ def validate_trace_rows(rows: list[list]) -> list[ValidationErrorItem]:
                 errors.append(ValidationErrorItem(i, "close", "close fuori range [low,high]", cf))
 
     return errors
+

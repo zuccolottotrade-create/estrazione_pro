@@ -58,6 +58,10 @@ def bars_to_rows_with_symbol_utc(
     """
     Input : [date, open, high, low, close, volume]
     Output: [symbol, date_utc, time_utc, open, high, low, close, volume]
+
+    NOTA:
+    - ISIN NON è gestito qui per design.
+    - L'injection di ISIN avviene nel main.
     """
     rows: list[list] = []
     for d, o, h, l, c, v in bars:
@@ -69,5 +73,6 @@ def bars_to_rows_with_symbol_utc(
         rows.append([symbol, date_iso, time_hms, o, h, l, c, v])
 
     return rows
+
 
 

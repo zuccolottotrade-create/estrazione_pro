@@ -5,20 +5,14 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "estrazione-pro"
 version = "0.1.0"
-description = "Pipeline ETL per estrazione dati da IB Gateway e generazione CSV"
-readme = "README.md"
-requires-python = ">=3.11"
-dependencies = [
-  "ibapi",
-]
-
-# Opzionale ma consigliato: comando CLI "estrazione"
-[project.scripts]
-estrazione = "estrazione.main:main"
+requires-python = ">=3.10"
 
 [tool.setuptools]
 package-dir = {"" = "src"}
 
 [tool.setuptools.packages.find]
 where = ["src"]
-include = ["estrazione*"]
+
+[project.scripts]
+estrazione = "estrazione.main:main"
+
