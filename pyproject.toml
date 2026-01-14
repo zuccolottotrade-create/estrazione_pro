@@ -15,4 +15,5 @@ where = ["src"]
 
 [project.scripts]
 estrazione = "estrazione.main:main"
+estrazione-pro = "estrazione.cli.estrazione_pro:main"
 
