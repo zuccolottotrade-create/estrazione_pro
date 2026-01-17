@@ -4,6 +4,8 @@ import argparse
 import logging
 import time
 
+import os
+
 from ibapi.contract import Contract
 
 from .config.logging import setup_logging
@@ -349,6 +351,13 @@ def main() -> int:
             filename = f"{symbol}_{exp}_{bar_size.replace(' ', '')}_{now_ts()}.csv"
             out_path = loader.save(rows, filename)
             log.info("CSV salvato: %s", out_path)
+
+        # In pipeline esegui una sola estrazione e poi esci
+        if os.getenv("PIPELINE_MODE") == "1":
+            log.info("PIPELINE_MODE=1: one-shot completato, uscita.")
+            break
+
+
 
         except Exception as e:
             log.error("Estrazione fallita: %s", e)
