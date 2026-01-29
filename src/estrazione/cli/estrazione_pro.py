@@ -47,6 +47,40 @@ def ask_yes_no(prompt: str) -> bool:
         print("Risposta non valida. Digita 'si' o 'no'.")
 
 
+# =========================
+# ISIN resolver (ENV -> mapping -> fallback)
+# =========================
+def resolve_isin_for_symbol(symbol: str) -> str:
+    # 1) ENV (pipeline-friendly)
+    env_isin = os.environ.get("ESTRAZIONE_ISIN", "").strip()
+    if env_isin:
+        return env_isin
+
+    # 2) Mapping minimo (coerente col .command)
+    s = (symbol or "").strip().upper().replace(" ", "")
+    if s == "JEDI":
+        return "IE000YU9K6K2"
+    if s == "QUTM":
+        return "IE0007Y8Y157"
+
+    # 3) Fallback vuoto (si chiederà all’utente)
+    return ""
+
+
+def ensure_isin_interactive(symbol: str) -> str:
+    isin = resolve_isin_for_symbol(symbol)
+    if not isin:
+        isin = ask("Inserisci ISIN (es. IE000YU9K6K2)", default="").strip()
+    if not isin:
+        return ""
+    # utile per passaggi successivi / coerenza tra moduli
+    os.environ["ESTRAZIONE_ISIN"] = isin
+    return isin
+
+
+# =========================
+# Gateway / port check
+# =========================
 def check_port_open(host: str, port: int, timeout_sec: int) -> bool:
     try:
         with socket.create_connection((host, port), timeout=timeout_sec):
@@ -199,7 +233,7 @@ def resolve_contract_interactive(host: str, port: int, timeout_sec: int) -> Cont
     - conferma
     """
     app = SecDefApp()
-    app.connect(host, port, 97)  # posizionale: clientId
+    app.connect(host, port, 97)  # clientId
     t = threading.Thread(target=app.run, daemon=True)
     t.start()
 
@@ -308,9 +342,7 @@ def _spawn_in_own_process_group(cmd: List[str]) -> subprocess.Popen:
     Avvia il figlio in un process group separato così da poter propagare CTRL+C in modo affidabile.
     """
     if platform.system().lower().startswith("win"):
-        # Su Windows serve un nuovo process group per inviare CTRL_BREAK_EVENT
         return subprocess.Popen(cmd, creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
-    # POSIX
     return subprocess.Popen(cmd, start_new_session=True)
 
 
@@ -328,7 +360,6 @@ def _interrupt_child_process(proc: subprocess.Popen) -> None:
             proc.terminate()
         return
 
-    # POSIX: invia SIGINT al process group
     try:
         os.killpg(proc.pid, signal.SIGINT)
     except Exception:
@@ -370,7 +401,7 @@ def main() -> int:
     port = int(ask("Porta IB Gateway", str(DEFAULT_PORT)))
 
     # 1) Gateway check + attesa
-    wait_for_gateway(host, port, DEFAULT_PORT)
+    wait_for_gateway(host, port, DEFAULT_TIMEOUT_SEC)
 
     # 2) Risoluzione titolo (prima dei parametri)
     try:
@@ -379,17 +410,29 @@ def main() -> int:
         print(f"\nErrore risoluzione titolo: {e}")
         return 1
 
-    # 3) Parametri (come prima)
-    timeframe = ask("Inserisci timeframe (es. 15m, 5m, 1h)", default="15m")
-    duration = ask("Inserisci duration (es. 1d, 5d, 2w)", default="1d")
-    frequency = ask("Inserisci frequency (es. 1h, 30m)", default="1h")
+    # 2b) ISIN (obbligatorio per downstream KPI/strategie)
+    isin = ensure_isin_interactive(contract_desc.symbol)
+    if not isin:
+        print("\n[ERROR] ISIN mancante. Inserisci ISIN o imposta ESTRAZIONE_ISIN.")
+        return 2
+
+    # 3) Parametri (SOLO timeframe e duration)
+    timeframe = ask("Inserisci timeframe candele (es. 15m, 30m, 1h)", default="15m")
+    duration = ask("Inserisci duration/lookback (es. 1d, 5d, 2w, 40w)", default="1d")
+
     log_level = ask("Livello di log (DEBUG, INFO, WARNING, ERROR)", default="INFO")
 
+    # Exchange/currency/secType: derivati dal contract, con fallback ragionevoli
+    exchange = contract_desc.exchange or "SMART"
+    currency = contract_desc.currency or "USD"
+    sec_type = contract_desc.secType or "STK"
+
     print("\nRiepilogo configurazione:")
-    print(f"  titolo    : {contract_desc.symbol} {contract_desc.secType} {contract_desc.currency} | conId={contract_desc.conId}")
+    print(f"  titolo    : {contract_desc.symbol} {sec_type} {currency} | conId={contract_desc.conId}")
+    print(f"  isin      : {isin}")
+    print(f"  exchange  : {exchange} (primary={contract_desc.primaryExchange or '-'})")
     print(f"  timeframe : {timeframe}")
     print(f"  duration  : {duration}")
-    print(f"  frequency : {frequency}")
     print(f"  log level : {log_level}")
     print("-" * 60)
 
@@ -398,23 +441,20 @@ def main() -> int:
         print("Operazione annullata.")
         return 0
 
-    # 4) Avvio del processo già sviluppato
+    # 4) Avvio del processo estrazione.main (NO frequency)
     cmd = [
         sys.executable,
         "-m",
         "estrazione.main",
-        "--timeframe",
-        timeframe,
-        "--duration",
-        duration,
-        "--frequency",
-        frequency,
-        "--log-level",
-        log_level,
-        "--conid",
-        str(contract_desc.conId),
-        "--symbol",
-        contract_desc.symbol,
+        "--timeframe", timeframe,
+        "--duration", duration,
+        "--log-level", log_level,
+        "--conid", str(contract_desc.conId),
+        "--symbol", contract_desc.symbol,
+        "--exchange", exchange,
+        "--currency", currency,
+        "--sec-type", sec_type,
+        "--isin", isin,
     ]
 
     print("\nEsecuzione comando:")
@@ -434,7 +474,6 @@ def main() -> int:
 
         _interrupt_child_process(proc)
 
-        # attesa breve per chiusura pulita
         try:
             return proc.wait(timeout=5)
         except subprocess.TimeoutExpired:

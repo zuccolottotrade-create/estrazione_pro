@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+import sys
 import logging
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
@@ -21,26 +23,52 @@ def setup_logging(
     - Format consistente (timestamp | level | logger | message)
     - Opzionale riduzione rumore ibapi (WARNING)
     """
-    # Risolvi livello
     resolved_level = getattr(logging, level.upper(), logging.INFO)
+    fmt = "%(asctime)s | %(levelname)s | %(name)s | %(message)s"
 
-    # Root logger
+    # In PIPELINE_MODE forziamo log su stdout e reset config (evita contesti strani dei .command)
+    if os.getenv("PIPELINE_MODE") == "1":
+        logging.basicConfig(
+            level=resolved_level,
+            format=fmt,
+            handlers=[logging.StreamHandler(sys.stdout)],
+            force=True,
+        )
+        # File handler opzionale (manteniamo la feature)
+        if log_dir is not None:
+            log_dir = Path(log_dir)
+            log_dir.mkdir(parents=True, exist_ok=True)
+            fh = RotatingFileHandler(
+                filename=str(log_dir / log_filename),
+                maxBytes=rotate_max_bytes,
+                backupCount=rotate_backup_count,
+                encoding="utf-8",
+            )
+            fh.setLevel(resolved_level)
+            fh.setFormatter(logging.Formatter(fmt))
+            logging.getLogger().addHandler(fh)
+
+        if suppress_ibapi:
+            logging.getLogger("ibapi").setLevel(logging.WARNING)
+            logging.getLogger("ibapi.client").setLevel(logging.WARNING)
+            logging.getLogger("ibapi.wrapper").setLevel(logging.WARNING)
+        return
+
+    # --------- modalità normale (come prima) ---------
     root = logging.getLogger()
     root.setLevel(resolved_level)
 
-    # Evita handler duplicati (es. in notebook/ri-run)
     for h in list(root.handlers):
         root.removeHandler(h)
 
-    fmt = logging.Formatter("%(asctime)s | %(levelname)s | %(name)s | %(message)s")
+    formatter = logging.Formatter(fmt)
 
-    # Console
-    sh = logging.StreamHandler()
+    # Console (stdout esplicito)
+    sh = logging.StreamHandler(sys.stdout)
     sh.setLevel(resolved_level)
-    sh.setFormatter(fmt)
+    sh.setFormatter(formatter)
     root.addHandler(sh)
 
-    # File con rotazione (opzionale)
     if log_dir is not None:
         log_dir = Path(log_dir)
         log_dir.mkdir(parents=True, exist_ok=True)
@@ -51,10 +79,9 @@ def setup_logging(
             encoding="utf-8",
         )
         fh.setLevel(resolved_level)
-        fh.setFormatter(fmt)
+        fh.setFormatter(formatter)
         root.addHandler(fh)
 
-    # Riduzione rumore ibapi (consigliata)
     if suppress_ibapi:
         logging.getLogger("ibapi").setLevel(logging.WARNING)
         logging.getLogger("ibapi.client").setLevel(logging.WARNING)
