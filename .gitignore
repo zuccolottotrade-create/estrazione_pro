@@ -23,3 +23,17 @@ logs/
 
 printf "\n# IDE backups\n.idea_backup/\n" >> .gitignore
 git add .gitignore
+
+# debug / scratch
+*.broken
+*.broken2
+
+# local raw samples
+src/estrazione/*.csv
+
+# debug / scratch
+*.broken
+*.broken2
+
+# local raw samples
+src/estrazione/*.csv
